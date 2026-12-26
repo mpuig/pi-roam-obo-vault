@@ -25,6 +25,11 @@ export const messages = vaultPlugin.messages({
 		resume: "Resume",
 		revoke: "Revoke",
 		savePolicy: "Save policy",
+		toolsTitle: "Obo Vault tools",
+		toolsNote: "Agents can inspect redacted vault connections and propose permission changes for Admin review.",
+		toolsHidden: "Disabled here: agents here and below get no Obo Vault tools.",
+		toolListConnections: "List redacted connections",
+		toolProposePermission: "Propose permission change",
 	},
 	de: {
 		kindTitle: "Vault-Verbindung",
@@ -48,5 +53,11 @@ export const messages = vaultPlugin.messages({
 		resume: "Fortsetzen",
 		revoke: "Widerrufen",
 		savePolicy: "Richtlinie speichern",
+		toolsTitle: "Obo-Vault-Werkzeuge",
+		toolsNote:
+			"Agenten können geschwärzte Vault-Verbindungen einsehen und Berechtigungsänderungen zur Admin-Prüfung vorschlagen.",
+		toolsHidden: "Hier deaktiviert: Agenten hier und darunter erhalten keine Obo-Vault-Werkzeuge.",
+		toolListConnections: "Geschwärzte Verbindungen auflisten",
+		toolProposePermission: "Berechtigungsänderung vorschlagen",
 	},
 });

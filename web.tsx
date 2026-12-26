@@ -3,6 +3,7 @@
 import { Button, Stack, Text, TextArea } from "@earendil-works/elanor-react";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import {
+	CheckRow,
 	ErrorLine,
 	KeyIcon,
 	requestForm,
@@ -12,8 +13,15 @@ import {
 	useAction,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
+import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
 import { useState } from "react";
-import { VaultConnectionKind, VaultConnectionView, VaultPermissionRequest } from "./contract.ts";
+import {
+	VAULT_SWITCHES,
+	VaultConnectionKind,
+	VaultConnectionView,
+	VaultPermissionRequest,
+	VaultToolsKind,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
 
 const READ_FIELDS = [
@@ -46,6 +54,18 @@ export default defineFacet((_host, self) => {
 		},
 	});
 	requestForm(self, VaultPermissionRequest);
+	switchesPage(self, VaultToolsKind, {
+		title: messages.message("toolsTitle"),
+		icon: KeyIcon,
+		makeRow: CheckRow,
+		note: messages.message("toolsNote"),
+		hiddenLine: messages.message("toolsHidden"),
+		switches: VAULT_SWITCHES,
+		labels: {
+			list_connections: { label: messages.message("toolListConnections") },
+			propose_permission: { label: messages.message("toolProposePermission") },
+		},
+	});
 	self.contribute(Translations, messages.translations);
 });
 

@@ -2,8 +2,17 @@
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { arr, bool, defineFacet, obj, str } from "@earendil-works/pi-roam/v1";
+import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import { serveRequestTypes, thingServer } from "@earendil-works/pi-roam/v1/server";
-import { VaultConnectionKind, VaultPermissionRequest, VaultProvider, VaultStatus } from "./contract.ts";
+import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
+import {
+	VAULT_SWITCHES,
+	VaultConnectionKind,
+	VaultPermissionRequest,
+	VaultProvider,
+	VaultStatus,
+	VaultToolsKind,
+} from "./contract.ts";
 import { isId, isPolicy, isScopes, type Provider, scopeCatalog } from "./lib/store.ts";
 import { createVault, type Vault } from "./lib/vault.ts";
 import { vaultPlugin } from "./plugin.ts";
@@ -45,6 +54,9 @@ const ConnectionRecordValue = vaultPlugin.thingValue(VaultConnectionKind, "recor
 	empty: EMPTY_RECORD,
 });
 
+/** The switches off, per vault tools thing. */
+const VaultSwitches = vaultPlugin.thingValue(VaultToolsKind, "switches", switchesValue(VAULT_SWITCHES));
+
 function defaultScopesFor(provider: Provider): string[] {
 	return [scopeCatalog[provider][0]];
 }
@@ -81,6 +93,7 @@ export function createVaultServerFacet(getVault?: () => Vault) {
 		};
 
 		serveRequestTypes(self, [VaultPermissionRequest]);
+		serveToolSwitches(host, VaultToolsKind, VAULT_SWITCHES, VaultSwitches);
 
 		thingServer(host, VaultConnectionKind, {
 			values: [ConnectionRecordValue],

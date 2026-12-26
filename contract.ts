@@ -5,9 +5,20 @@
 // - `VaultPermissionRequest` (`obo.vault.permission`): raised by agents to propose a scope/repo/policy change,
 //   surfaced in Pi Roam's native Inbox for an Admin to approve or decline.
 
-import { admin, arr, bool, method, obj, oneOf, opt, str, viewer } from "@earendil-works/pi-roam/v1";
+import { admin, arr, bool, type IdOf, method, obj, oneOf, opt, str, viewer } from "@earendil-works/pi-roam/v1";
+import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { messages } from "./messages.ts";
 import { vaultPlugin } from "./plugin.ts";
+
+/** The switches, each its tool's last part (`obo__vault__tools__list_connections`), in the order Settings shows them. */
+export const VAULT_SWITCHES = ["list_connections", "propose_permission"] as const;
+
+/** The vault tools: which of them are off, who switches them, and the one in Pi. */
+export const VaultToolsKind = vaultPlugin.thing("tools", toolSwitches(VAULT_SWITCHES, "Obo Vault tools"));
+
+/** A vault tools thing's id. */
+export type VaultToolsId = IdOf<typeof VaultToolsKind>;
+export const VaultToolsId = str<VaultToolsId>();
 
 export const VaultProvider = oneOf("google", "github");
 export const VaultStatus = oneOf("active", "paused", "revoked");
@@ -90,6 +101,7 @@ export const VaultPermissionRequest = vaultPlugin.request("permission", {
 	answer: obj({ allow: bool() }),
 	answeredBy: { atLeast: admin },
 	raisedBy: "agents",
+	workerRaise: true,
 	title: messages.message("requestTitle"),
 	describe: ({ provider, connectionId, reason, allowedScopes, allowedRepos }) => {
 		const parts = [`${provider} (${connectionId})`];
