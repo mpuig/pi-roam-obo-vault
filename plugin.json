@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "obo.vault",
+	"version": "0.1.0",
+	"title": "Obo Vault",
+	"description": "OAuth custody (Keychain/Linux), single-use JIT grants, and cascading revocation"
+}
