@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, openSync } from "node:fs";
 import { type FileHandle, lstat, mkdir, open, realpath, rename, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { isMainThread } from "node:worker_threads";
 
@@ -300,7 +301,6 @@ async function withPrivateStoreLock<T>(
 	use: () => Promise<T>,
 ): Promise<T> {
 	await privateLockAnchor(lock, uid, alreadyLocked, true);
-	const { DatabaseSync } = await import("node:sqlite");
 	const database = new DatabaseSync(lock);
 	let completed = false;
 	let closeError: unknown;
