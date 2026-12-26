@@ -39,6 +39,7 @@ export const VaultConnectionKind = vaultPlugin.thing("connection", {
 		allowedScopes: arr(str()),
 		allowedRepos: arr(str()),
 		allowDraftOnly: bool(),
+		hasCredential: bool(),
 	},
 	methods: {
 		/** Updates local allowed scopes, allowed repositories, or draft-only mode. */
@@ -47,6 +48,15 @@ export const VaultConnectionKind = vaultPlugin.thing("connection", {
 				allowedScopes: opt(arr(str({ max: 128 }), { max: 16 })),
 				allowedRepos: opt(arr(str({ max: 201 }), { max: 50 })),
 				allowDraftOnly: opt(bool()),
+			}),
+		),
+		/** Stores or rotates an OAuth access/refresh token in custody (write-only, admin-only). */
+		setCredential: method(
+			obj({
+				accessToken: str({ min: 1, max: 4096 }),
+				refreshToken: opt(str({ min: 1, max: 4096 })),
+				accountLabel: opt(str({ max: 254 })),
+				grantedScopes: opt(arr(str({ max: 128 }), { max: 16 })),
 			}),
 		),
 		/** Pauses the connection and immediately withdraws active JIT grants and lineage dependents. */
@@ -67,13 +77,14 @@ export const VaultConnectionKind = vaultPlugin.thing("connection", {
 				"allowedScopes",
 				"allowedRepos",
 				"allowDraftOnly",
+				"hasCredential",
 			],
 			atLeast: viewer,
 		},
 		edit: {
 			label: messages.message("tickEdit"),
 			for: "people",
-			gives: ["read", "updatePolicy", "pause", "resume", "revoke"],
+			gives: ["read", "updatePolicy", "setCredential", "pause", "resume", "revoke"],
 			atLeast: admin,
 		},
 	},
@@ -102,6 +113,7 @@ export const VaultPermissionRequest = vaultPlugin.request("permission", {
 	answeredBy: { atLeast: admin },
 	raisedBy: "agents",
 	workerRaise: true,
+	notice: false,
 	title: messages.message("requestTitle"),
 	describe: ({ provider, connectionId, reason, allowedScopes, allowedRepos }) => {
 		const parts = [`${provider} (${connectionId})`];

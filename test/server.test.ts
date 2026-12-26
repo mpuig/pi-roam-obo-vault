@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { VaultAuthority } from "../contract.server.ts";
 import { VaultConnectionKind } from "../contract.ts";
 import {
 	CustodyError,
@@ -112,11 +113,233 @@ describe("VaultConnectionKind server facet", () => {
 
 		await k.holding(bob, k.pi, thing, async (ref, ctx) => {
 			assert.equal(ref.updatePolicy, undefined);
+			assert.equal(ref.setCredential, undefined);
 			assert.equal(ref.pause, undefined);
 			assert.equal(ref.resume, undefined);
 			assert.equal(ref.revoke, undefined);
 			await until(ref.provider!, (p) => p === "google", within("provider", ctx));
 			await until(ref.allowDraftOnly!, (d) => d === true, within("allowDraftOnly", ctx));
+			await until(ref.hasCredential!, (has) => has === false, within("hasCredential", ctx));
+		});
+	});
+
+	it("supports admin-only write-only setCredential without ever leaking tokens", async () => {
+		const ann = await k.person("Ann");
+		const thing = await k.thingIn(k.pi, "GitHub OAuth", {
+			provider: "github",
+			accountLabel: "octocat",
+			allowedScopes: ["read:user"],
+			allowedRepos: ["acme/app"],
+		});
+		await k.role(k.pi, thing, { kind: "person", person: ann.person }, "admin");
+
+		await k.holding(ann, k.pi, thing, async (ref, ctx) => {
+			await until(ref.hasCredential!, (has) => has === false, within("initial hasCredential", ctx));
+			const connectionId = await until(ref.connectionId!, (id) => id.length > 0, within("connectionId", ctx));
+
+			// Metadata is persisted in vault immediately on creation.
+			assert.equal((await vault.getConnection(connectionId))?.provider, "github");
+			assert.equal(await custody.get(connectionId), undefined);
+
+			await ref.setCredential!(
+				{
+					accessToken: "gho_admin_ingested_secret",
+					refreshToken: "ghr_admin_refresh_secret",
+					accountLabel: "octocat",
+					grantedScopes: ["read:user", "repo"],
+				},
+				ctx,
+			);
+			await until(ref.hasCredential!, (has) => has === true, within("hasCredential after set", ctx));
+
+			// Verify stored in custody and never exposed on VaultConnectionKind state.
+			const stored = await custody.get(connectionId);
+			assert.equal(
+				stored,
+				JSON.stringify({ accessToken: "gho_admin_ingested_secret", refreshToken: "ghr_admin_refresh_secret" }),
+			);
+			const serializedState = JSON.stringify({
+				connectionId: ref.connectionId?.value,
+				provider: ref.provider?.value,
+				accountLabel: ref.accountLabel?.value,
+				status: ref.status?.value,
+				allowedScopes: ref.allowedScopes?.value,
+				allowedRepos: ref.allowedRepos?.value,
+				allowDraftOnly: ref.allowDraftOnly?.value,
+				hasCredential: ref.hasCredential?.value,
+			});
+			assert.equal(serializedState.includes("gho_admin_ingested_secret"), false);
+			assert.equal(serializedState.includes("ghr_admin_refresh_secret"), false);
+
+			// Revoking clears hasCredential and deletes custody entry.
+			await ref.revoke!(ctx);
+			await until(ref.hasCredential!, (has) => has === false, within("hasCredential after revoke", ctx));
+			assert.equal(await custody.get(connectionId), undefined);
+		});
+	});
+
+	it("serves VaultAuthority on the server host sharing the Vault instance with VaultConnectionKind", async () => {
+		const ann = await k.person("Ann");
+		const thing = await k.thingIn(k.pi, "GitHub Authority", {
+			provider: "github",
+			accountLabel: "octocat",
+			allowedScopes: ["read:user"],
+			allowedRepos: ["acme/app"],
+		});
+		await k.role(k.pi, thing, { kind: "person", person: ann.person }, "admin");
+
+		let connectionId = "";
+		await k.holding(ann, k.pi, thing, async (ref, ctx) => {
+			connectionId = await until(ref.connectionId!, (id) => id.length > 0, within("connectionId", ctx));
+			await ref.setCredential!(
+				{
+					accessToken: "gho_authority_bearer_token",
+					grantedScopes: ["read:user", "repo"],
+				},
+				ctx,
+			);
+			await until(ref.hasCredential!, (has) => has === true, within("hasCredential", ctx));
+
+			const authority = await k.host.get(VaultAuthority, {}, ctx);
+			const listed = await authority.listConnections({ provider: "github" }, ctx);
+			assert.equal(listed.length, 1);
+			assert.equal(listed[0]?.id, connectionId);
+			assert.equal(listed[0]?.status, "active");
+
+			const selected = await authority.selectConnection(
+				{ provider: "github", requiredScope: "read:user", requiredRepo: "acme/app" },
+				ctx,
+			);
+			assert.equal(selected.connectionId, connectionId);
+
+			// Disallowed scope or repo is refused.
+			await assert.rejects(() =>
+				authority.selectConnection({ provider: "github", requiredScope: "repo", requiredRepo: "acme/app" }, ctx),
+			);
+			await assert.rejects(() =>
+				authority.selectConnection(
+					{ provider: "github", requiredScope: "read:user", requiredRepo: "other/repo" },
+					ctx,
+				),
+			);
+
+			// Single-use JIT bearer consumption succeeds while active.
+			const consumed = await authority.consumeJitBearer(
+				{
+					assignmentId: "run-authority-1",
+					provider: "github",
+					requiredScope: "read:user",
+					requiredRepo: "acme/app",
+					host: "api.github.com",
+					path: "/repos/acme/app/issues",
+					ttlMs: 30_000,
+				},
+				ctx,
+			);
+			assert.equal(consumed.connectionId, connectionId);
+			assert.ok(consumed.grantId.length > 0);
+			assert.equal(consumed.bearerToken, "gho_authority_bearer_token");
+			assert.ok(consumed.expiresAt > Date.now());
+			assert.equal(vault.activeJitGrants(connectionId).length, 0);
+
+			// Pausing VaultConnectionKind immediately blocks selectConnection and consumeJitBearer.
+			await ref.pause!(ctx);
+			await until(ref.status!, (s) => s === "paused", within("paused", ctx));
+			await assert.rejects(() =>
+				authority.selectConnection(
+					{ provider: "github", requiredScope: "read:user", requiredRepo: "acme/app" },
+					ctx,
+				),
+			);
+			await assert.rejects(() =>
+				authority.consumeJitBearer(
+					{
+						connectionId,
+						assignmentId: "run-authority-paused",
+						provider: "github",
+						requiredScope: "read:user",
+						requiredRepo: "acme/app",
+						host: "api.github.com",
+						path: "/repos/acme/app/issues",
+					},
+					ctx,
+				),
+			);
+
+			// Resuming restores access; revoking permanently blocks it.
+			await ref.resume!(ctx);
+			await until(ref.status!, (s) => s === "active", within("resumed", ctx));
+			const resumedSelect = await authority.selectConnection(
+				{ provider: "github", requiredScope: "read:user", requiredRepo: "acme/app" },
+				ctx,
+			);
+			assert.equal(resumedSelect.connectionId, connectionId);
+
+			await ref.revoke!(ctx);
+			await until(ref.status!, (s) => s === "revoked", within("revoked", ctx));
+			await assert.rejects(() =>
+				authority.consumeJitBearer(
+					{
+						connectionId,
+						assignmentId: "run-authority-revoked",
+						provider: "github",
+						requiredScope: "read:user",
+						requiredRepo: "acme/app",
+						host: "api.github.com",
+						path: "/repos/acme/app/issues",
+					},
+					ctx,
+				),
+			);
+		});
+	});
+});
+
+describe("OAuth refresh token rotation", () => {
+	it("rotates and persists accessToken + refreshToken when refreshIfNeeded returns a new secret", async () => {
+		await withTempDir(async (home) => {
+			const custody = memoryCustody();
+			const connectionId = randomUUID();
+			const vault = createVault({
+				home,
+				custody,
+				refreshIfNeeded: async ({ secret }) => {
+					if (secret.refreshToken === "refresh_v1") {
+						return { accessToken: "access_v2", refreshToken: "refresh_v2" };
+					}
+					return undefined;
+				},
+			});
+			try {
+				await vault.upsertConnection({
+					id: connectionId,
+					provider: "google",
+					account: "alice@example.com",
+					subject: "google-sub-1",
+					grantedScopes: ["gmail.readonly"],
+					allowedScopes: ["gmail.readonly"],
+					policy: { status: "active", allowDraftOnly: true },
+					secret: JSON.stringify({ accessToken: "access_v1", refreshToken: "refresh_v1" }),
+				});
+
+				const grant = await vault.issueJitGrant({
+					connectionId,
+					assignmentId: "run-refresh",
+					requiredScope: "gmail.readonly",
+					allowedHosts: ["gmail.googleapis.com"],
+					allowedPathPrefixes: ["/gmail/v1/users/me/messages"],
+					maxRequests: 1,
+					ttlMs: 30_000,
+				});
+				const token = await grant.consume("gmail.googleapis.com", "/gmail/v1/users/me/messages");
+				assert.equal(token, "access_v2");
+				assert.equal(
+					await custody.get(connectionId),
+					JSON.stringify({ accessToken: "access_v2", refreshToken: "refresh_v2" }),
+				);
+			} finally {
+				await vault.close();
+			}
 		});
 	});
 });

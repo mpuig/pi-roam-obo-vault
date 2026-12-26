@@ -1,6 +1,6 @@
 // The obo.vault web facet: registers the VaultConnectionKind configuration view + settings and
 // VaultPermissionRequest for Pi Roam's native Inbox.
-import { Button, Stack, Text, TextArea } from "@earendil-works/elanor-react";
+import { Button, Input, Stack, Text, TextArea } from "@earendil-works/elanor-react";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import {
 	CheckRow,
@@ -32,6 +32,7 @@ const READ_FIELDS = [
 	"allowedScopes",
 	"allowedRepos",
 	"allowDraftOnly",
+	"hasCredential",
 ] as const;
 
 export default defineFacet((_host, self) => {
@@ -79,7 +80,8 @@ function statusText(
 }
 
 function VaultConnectionScreen({ held }: ThingViewProps<typeof VaultConnectionKind, typeof READ_FIELDS>) {
-	const { connectionId, provider, accountLabel, status, allowedScopes, allowedRepos, allowDraftOnly } = held.data;
+	const { connectionId, provider, accountLabel, status, allowedScopes, allowedRepos, allowDraftOnly, hasCredential } =
+		held.data;
 	const edit = held.can.edit;
 	const action = useAction(held);
 	const { t } = useMessages(messages);
@@ -88,6 +90,9 @@ function VaultConnectionScreen({ held }: ThingViewProps<typeof VaultConnectionKi
 		<Stack gap="small">
 			<Text data-vault-status={status}>
 				{t("statusLabel")}: {statusText(status, t)}
+			</Text>
+			<Text data-vault-has-credential={String(hasCredential)}>
+				{t("credentialLabel")}: {hasCredential ? t("credentialStored") : t("credentialMissing")}
 			</Text>
 			<Text data-vault-provider={provider}>
 				{t("providerLabel")}: {provider}
@@ -144,11 +149,13 @@ function VaultConnectionSettings({
 	held,
 	readOnly,
 }: ThingSettingsProps<typeof VaultConnectionKind, typeof READ_FIELDS>) {
-	const { provider, status, allowedRepos } = held.data;
+	const { provider, status, allowedRepos, hasCredential } = held.data;
 	const edit = readOnly ? undefined : held.can.edit;
 	const action = useAction(held);
 	const { t } = useMessages(messages);
 	const [reposDraft, setReposDraft] = useState<string>();
+	const [accessTokenDraft, setAccessTokenDraft] = useState("");
+	const [refreshTokenDraft, setRefreshTokenDraft] = useState("");
 	const shownRepos = reposDraft ?? allowedRepos.join("\n");
 
 	const saveRepos = async () => {
@@ -162,11 +169,62 @@ function VaultConnectionSettings({
 		if (result.kind === "done") setReposDraft((now) => (now === sent ? undefined : now));
 	};
 
+	const saveCredential = async () => {
+		if (edit === undefined) return;
+		const accessToken = accessTokenDraft.trim();
+		const refreshToken = refreshTokenDraft.trim();
+		if (accessToken.length === 0) return;
+		setAccessTokenDraft("");
+		setRefreshTokenDraft("");
+		await action.run((ctx) =>
+			edit.setCredential(
+				{
+					accessToken,
+					...(refreshToken.length > 0 ? { refreshToken } : {}),
+				},
+				ctx,
+			),
+		);
+	};
+
 	return (
 		<Stack gap="small">
 			<Text data-vault-settings-status={status}>
 				{t("statusLabel")}: {statusText(status, t)}
 			</Text>
+			<Text data-vault-settings-credential={String(hasCredential)}>
+				{t("credentialLabel")}: {hasCredential ? t("credentialStored") : t("credentialMissing")}
+			</Text>
+			{edit !== undefined && status !== "revoked" && (
+				<Stack gap="xSmall">
+					<Input
+						data-vault-access-token-input
+						type="password"
+						autoComplete="off"
+						aria-label={t("accessTokenLabel")}
+						placeholder={t("accessTokenPlaceholder")}
+						value={accessTokenDraft}
+						onChange={(event) => setAccessTokenDraft(event.currentTarget.value)}
+					/>
+					<Input
+						data-vault-refresh-token-input
+						type="password"
+						autoComplete="off"
+						aria-label={t("refreshTokenLabel")}
+						placeholder={t("refreshTokenPlaceholder")}
+						value={refreshTokenDraft}
+						onChange={(event) => setRefreshTokenDraft(event.currentTarget.value)}
+					/>
+					<Button
+						data-vault-save-credential
+						disabled={accessTokenDraft.trim().length === 0}
+						pending={action.pending}
+						onClick={saveCredential}
+					>
+						{t("saveCredential")}
+					</Button>
+				</Stack>
+			)}
 			{provider === "github" && (
 				<Stack gap="xSmall">
 					<Text>{t("reposHelp")}</Text>

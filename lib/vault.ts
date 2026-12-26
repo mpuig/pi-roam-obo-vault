@@ -3,6 +3,7 @@ import { createJitGrantManager, type IssueGrant, type JitGrantHandle } from "./j
 import { createLineageRegistry, type LineageRegistration, type RevocationReceipt } from "./lineage.ts";
 import {
 	type Audit,
+	type BearerSecret,
 	type Connection,
 	ConnectionRefusal,
 	connectionStore,
@@ -21,6 +22,18 @@ import {
 } from "./store.ts";
 
 export type RedactedConnection = Omit<Connection, "subject">;
+
+export type SelectConnectionInput = {
+	provider: Provider;
+	requiredScope: string;
+	requiredRepo?: string;
+	connectionId?: string;
+};
+
+export type RefreshBearerSecret = (input: {
+	connection: RedactedConnection;
+	secret: BearerSecret;
+}) => Promise<BearerSecret | undefined>;
 
 export type JitGrantRequest = Omit<IssueGrant, "secretProvider"> & {
 	requiredScope: string;
@@ -74,10 +87,12 @@ export function createVault({
 	home,
 	custody = defaultCustody(),
 	now = Date.now,
+	refreshIfNeeded,
 }: {
 	home: string;
 	custody?: SecretCustody;
 	now?: () => number;
+	refreshIfNeeded?: RefreshBearerSecret;
 }) {
 	const store = connectionStore(home);
 	const lifetime = new AbortController();
@@ -188,6 +203,23 @@ export function createVault({
 		return connection.grantedScopes.includes(scope) && connection.allowedScopes.includes(scope);
 	}
 
+	function matchesSelection(
+		connection: Connection,
+		provider: Provider,
+		requiredScope: string,
+		requiredRepo?: string,
+	): boolean {
+		if (connection.provider !== provider) return false;
+		if (connection.policy.status !== "active") return false;
+		if (!allowsScope(connection, requiredScope)) return false;
+		if (requiredRepo !== undefined) {
+			if (connection.provider !== "github" || !connection.policy.allowedRepos?.includes(requiredRepo)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	function requireActive(state: State, connectionId: string, scope?: string): Connection {
 		const connection = find(state, connectionId);
 		if (
@@ -217,6 +249,39 @@ export function createVault({
 			const state = await store.read();
 			const found = find(state, id);
 			return found ? publicConnection(found) : undefined;
+		},
+
+		async hasCredential(id: string): Promise<boolean> {
+			if (!isId(id)) return false;
+			try {
+				return (await custody.get(id)) !== undefined;
+			} catch {
+				return false;
+			}
+		},
+
+		async selectConnection({
+			provider,
+			requiredScope,
+			requiredRepo,
+			connectionId,
+		}: SelectConnectionInput): Promise<RedactedConnection> {
+			if (!isProvider(provider) || typeof requiredScope !== "string") return refuse(400);
+			if (connectionId !== undefined && !isId(connectionId)) return refuse(400);
+			if (lifetime.signal.aborted) return refuse();
+			const state = await store.read();
+			if (connectionId !== undefined) {
+				const found = find(state, connectionId);
+				if (!found || !matchesSelection(found, provider, requiredScope, requiredRepo)) {
+					return refuse();
+				}
+				return publicConnection(found);
+			}
+			const matched = state.connections.find((connection) =>
+				matchesSelection(connection, provider, requiredScope, requiredRepo),
+			);
+			if (!matched) return refuse();
+			return publicConnection(matched);
 		},
 
 		async upsertConnection(input: UpsertConnectionInput): Promise<RedactedConnection> {
@@ -358,7 +423,21 @@ export function createVault({
 						await verify();
 						const raw = await custody.get(connectionId);
 						await verify();
-						return parseBearerSecret(raw, maxSecretBytes).accessToken;
+						let parsed = parseBearerSecret(raw, maxSecretBytes);
+						if (refreshIfNeeded) {
+							const refreshed = await refreshIfNeeded({
+								connection: publicConnection(initial),
+								secret: parsed,
+							});
+							if (refreshed !== undefined) {
+								const serialized = JSON.stringify(refreshed);
+								parseBearerSecret(serialized, maxSecretBytes);
+								await verify();
+								await custody.put(connectionId, serialized);
+								parsed = refreshed;
+							}
+						}
+						return parsed.accessToken;
 					},
 				});
 				try {
