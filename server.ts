@@ -71,9 +71,32 @@ const EMPTY_RECORD: ConnectionRecord = {
 
 /** Stored redacted connection metadata per VaultConnectionKind thing (never holds tokens). */
 const ConnectionRecordValue = vaultPlugin.thingValue(VaultConnectionKind, "record", {
-	version: 1,
+	version: 2,
 	schema: ConnectionRecordSchema,
 	empty: EMPTY_RECORD,
+	migrate: (old): ConnectionRecord => {
+		const prev = isRecord(old) ? old : {};
+		const provider: Provider =
+			prev.provider === "google" || prev.provider === "github" ? prev.provider : EMPTY_RECORD.provider;
+		const status: ConnectionRecord["status"] =
+			prev.status === "active" || prev.status === "paused" || prev.status === "revoked"
+				? prev.status
+				: EMPTY_RECORD.status;
+		return {
+			connectionId: typeof prev.connectionId === "string" ? prev.connectionId : EMPTY_RECORD.connectionId,
+			provider,
+			accountLabel: typeof prev.accountLabel === "string" ? prev.accountLabel : EMPTY_RECORD.accountLabel,
+			status,
+			allowedScopes: Array.isArray(prev.allowedScopes)
+				? prev.allowedScopes.filter((s): s is string => typeof s === "string")
+				: EMPTY_RECORD.allowedScopes,
+			allowedRepos: Array.isArray(prev.allowedRepos)
+				? prev.allowedRepos.filter((s): s is string => typeof s === "string")
+				: EMPTY_RECORD.allowedRepos,
+			allowDraftOnly: typeof prev.allowDraftOnly === "boolean" ? prev.allowDraftOnly : EMPTY_RECORD.allowDraftOnly,
+			hasCredential: typeof prev.hasCredential === "boolean" ? prev.hasCredential : false,
+		};
+	},
 });
 
 /** The switches off, per vault tools thing. */
