@@ -1,8 +1,10 @@
 # Obo Vault
 
+Throw away the conversation and you can still see what you authorized, pause it, or revoke it in one click.
+
 A native [Pi Roam](https://earendil.com/posts/pi-roam/) (`1.12+`) plugin that adds an **On Behalf Of** delegation vault: OAuth 2.0 custody outside the agent (macOS Keychain locally or AES-256-GCM encrypted file custody on Linux servers), `Admin`-only delegation mandates, single-use Just-In-Time (JIT) grants, and cascading revocation.
 
-Part of the **Obo** (*on behalf of*) plugin family alongside `pi-roam-obo-github` and `pi-roam-obo-gmail`.
+Part of the [Obo](https://github.com/mpuig/obo) (*on behalf of*) plugin family alongside [pi-roam-obo-github](https://github.com/mpuig/pi-roam-obo-github) and [pi-roam-obo-gmail](https://github.com/mpuig/pi-roam-obo-gmail).
 
 ## Install
 
