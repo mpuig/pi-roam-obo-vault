@@ -57,7 +57,12 @@ const READ_ONLY_GIT_SUBCOMMANDS = new Set([
 ]);
 
 function isTaintSourceTool(name: string): boolean {
-	return name.startsWith("obo__gmail__") || name.startsWith("mcp__") || name.startsWith("webfetch");
+	return (
+		name.startsWith("obo__knowledge__") ||
+		name.startsWith("obo__gmail__") ||
+		name.startsWith("mcp__") ||
+		name.startsWith("webfetch")
+	);
 }
 
 function isReadOnlyBashCommand(command: string): boolean {

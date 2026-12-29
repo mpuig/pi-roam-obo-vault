@@ -34,3 +34,5 @@ npm run test:page
 ```
 
 `npm run test:page` runs the view in a real browser page (requires Chrome or Chromium; set `CHROMIUM_BIN` if not auto-detected).
+
+The worker marks a conversation as tainted after an `obo__knowledge__` result. Its execution gate then refuses irreversible bash calls in that conversation.
